@@ -44,7 +44,7 @@ class ScreenDatabase:
             CREATE TABLE IF NOT EXISTS rna_counts (
                 cell_id       TEXT,
                 gene_id       TEXT,
-                rna_probe_id  TEXT,
+                ensg_id  TEXT,
                 counts        INTEGER
             );
         """)
@@ -89,7 +89,7 @@ class ScreenDatabase:
         if self._buffers["rna_counts"]:
             self.cur.executemany("""
                 INSERT INTO rna_counts VALUES (
-                    :cell_id, :gene_id, :rna_probe_id, :counts
+                    :cell_id, :gene_id, :ensg_id, :counts
                 )
             """, self._buffers["rna_counts"])
             self._buffers["rna_counts"].clear()
@@ -148,7 +148,7 @@ class ScreenDatabase:
                 gene_id         TEXT,
                 guide_id        TEXT,
                 rna_genes       TEXT,
-                rna_probe_ids   TEXT,
+                ensg_ids   TEXT,
                 rna_counts      TEXT,
                 guide_genes     TEXT,
                 guide_probe_ids TEXT,
@@ -164,7 +164,7 @@ class ScreenDatabase:
         for row in meta_rows:
             record = dict(zip(cols, row))
             record["rna_genes"] = []
-            record["rna_probe_ids"] = []
+            record["ensg_ids"] = []
             record["rna_counts"] = []
             record["guide_genes"] = []
             record["guide_probe_ids"] = []
@@ -173,12 +173,12 @@ class ScreenDatabase:
 
         # 2. Single-pass scan over rna_counts to append nonzero entries
         for cell_id, gene_id, probe_id, count in self.cur.execute(
-            "SELECT cell_id, gene_id, rna_probe_id, counts FROM rna_counts"
+            "SELECT cell_id, gene_id, ensg_id, counts FROM rna_counts"
         ):
             if cell_id in cells:
                 c = cells[cell_id]
                 c["rna_genes"].append(gene_id)
-                c["rna_probe_ids"].append(probe_id)
+                c["ensg_ids"].append(probe_id)
                 c["rna_counts"].append(count)
 
         # 3. Single-pass scan over guide_counts to append nonzero entries
@@ -195,7 +195,7 @@ class ScreenDatabase:
         records_to_insert = []
         for record in cells.values():
             record["rna_genes"] = json.dumps(record["rna_genes"])
-            record["rna_probe_ids"] = json.dumps(record["rna_probe_ids"])
+            record["ensg_ids"] = json.dumps(record["ensg_ids"])
             record["rna_counts"] = json.dumps(record["rna_counts"])
             record["guide_genes"] = json.dumps(record["guide_genes"])
             record["guide_probe_ids"] = json.dumps(record["guide_probe_ids"])
@@ -224,16 +224,32 @@ class ScreenDatabase:
                 full_cell_id, genome_wide, fitness_genes, pool_id,
                 day_id, inlet_id, cell_id, batch_id,
                 cell_line_id, gene_id, guide_id,
-                rna_genes, rna_probe_ids, rna_counts,
+                rna_genes, ensg_ids, rna_counts,
                 guide_genes, guide_probe_ids, guide_counts
             ) VALUES (
                 :full_cell_id, :genome_wide, :fitness_genes, :pool_id,
                 :day_id, :inlet_id, :cell_id, :batch_id,
                 :cell_line_id, :gene_id, :guide_id,
-                :rna_genes, :rna_probe_ids, :rna_counts,
+                :rna_genes, :ensg_ids, :rna_counts,
                 :guide_genes, :guide_probe_ids, :guide_counts
             )
         """, batch)
+
+    def reset_rna_table(self):
+        """Drop and recreate only the rna_counts table, leaving metadata and guide_counts intact."""
+        self._buffers["rna_counts"].clear()
+        self.cur.executescript("""
+            DROP TABLE IF EXISTS rna_counts;
+            DROP INDEX IF EXISTS idx_rna_cell;
+
+            CREATE TABLE rna_counts (
+                cell_id  TEXT,
+                gene_id  TEXT,
+                ensg_id  TEXT,
+                counts   INTEGER
+            );
+        """)
+        self.conn.commit()
 
     def close(self):
         self.flush_all()

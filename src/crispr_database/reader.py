@@ -162,18 +162,9 @@ class RNACountReader(GzipLineReader):
 
         self._header = self.process_header(self._header)
 
-    def process_header(self, header: str) -> list[str]:
-        stripped_quotation_header = list(map(self.remove_quotes, header.split(",")))
-        return [
-            self.convert_cell_id(x.replace(".", "-"))["full_cell_id"] if x != "" else ""
-            for x in 
-            stripped_quotation_header
-        ]
-
     @staticmethod
     def convert_cell_id(raw_cell_id: str) -> dict[str, str]:
         """Convert a raw cell_id to a dictionary of cell metadata."""
-        # No genome prefix.
         fitness_prefix, pool_prefix, full_cell_id, cell_number = raw_cell_id.replace(".", "-").split("-")
         day_id, inlet_id, cell_id = full_cell_id.split("_")
 
@@ -189,11 +180,23 @@ class RNACountReader(GzipLineReader):
             "cell_id": ".".join([cell_id, cell_number]),
         }
 
+    def process_header(self, header: str) -> list[str]:
+        stripped_quotation_header = list(map(self.remove_quotes, header.split(",")))
+        return [
+            self.convert_cell_id(x.replace(".", "-"))["full_cell_id"] if x != "" else ""
+            for x in 
+            stripped_quotation_header
+        ]
+
+    @staticmethod
+    def resolve_gene_id(guide_id: str) -> str:
+        return guide_id[:guide_id.rfind("-")]
+
     def process_line(self, line: str) -> Any:
         """Transform a single raw line into a parsed value."""
         counts = line.split(",")
 
-        gene_id, ensg_id, _ = counts[0].split(":")
+        ensg_id, gene_id, _ = counts[0].split(":")
 
         nonzero_counts = filter(lambda x: x[1] != '0', zip(self._header[1:], counts[1:]))
 
